@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-identidad-datos
+  namespace: agroinsumos
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-identidad
+  namespace: agroinsumos
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # el disco solo lo puede usar un pod a la vez
+  selector:
+    matchLabels:
+      app: mysql-identidad
+  template:
+    metadata:
+      labels:
+        app: mysql-identidad
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          args: ["--performance-schema=OFF"]   # ahorra memoria
+          env:
+            - name: MYSQL_DATABASE
+              value: identidad
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agroinsumos-secrets
+                  key: MYSQL_ROOT_PASSWORD
+          ports:
+            - containerPort: 3306
+          volumeMounts:
+            - name: datos
+              mountPath: /var/lib/mysql
+          readinessProbe:      # igual que el healthcheck del Compose: por TCP
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -p\"$MYSQL_ROOT_PASSWORD\""]
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 400Mi
+      volumes:
+        - name: datos
+          persistentVolumeClaim:
+            claimName: mysql-identidad-datos
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-identidad
+  namespace: agroinsumos
+spec:
+  selector:
+    app: mysql-identidad
+  ports:
+    - port: 3306
+      targetPort: 3306
