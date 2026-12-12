@@ -3,5 +3,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+ENV DJANGO_SETTINGS_MODULE=config.settings
 EXPOSE 8002
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8002", "--noreload"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8002", "--workers", "2", "--threads", "4", "django.core.wsgi:get_wsgi_application()"]
