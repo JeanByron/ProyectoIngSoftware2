@@ -1,5 +1,6 @@
 """Genera resultados/RESUMEN.md con una tabla de las 15 pruebas a partir de los CSV de Locust."""
 import csv
+import sys
 from pathlib import Path
 
 PRUEBAS = {
@@ -21,7 +22,7 @@ PRUEBAS = {
 }
 LIMITE_MS = 2000  # RNF06: consultas en menos de 2 s
 
-carpeta = Path(__file__).parent / "resultados"
+carpeta = Path(__file__).parent / (sys.argv[1] if len(sys.argv) > 1 else "resultados")
 filas = ["| Prueba | Qué mide | Nivel | Usuarios | Peticiones | Fallos | Mediana | p95 | Peticiones/s | ¿p95 < 2 s? |",
          "|---|---|---|---|---|---|---|---|---|---|"]
 
