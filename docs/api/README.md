@@ -47,3 +47,16 @@ Validar: `python -m pip install openapi-spec-validator` y `python -m openapi_spe
 - Devolver a proveedor: Gateway → Compras → Inventario `POST /internal/exits`.
 - Crear OC: Compras → Catálogo `GET /products/{id}` (no crítica).
 - Reportes → Catálogo/Inventario/Compras con `updatedSince` cada 5 min (fuera de la ruta crítica).
+
+## Estado de implementación (Entrega 4)
+
+Los contratos describen el sistema completo. Esta tabla indica qué operaciones ya existen en el código; el resto sigue pendiente con el mismo contrato.
+
+| Servicio | Implementado | Pendiente |
+|---|---|---|
+| Identidad | `POST auth/login`, `POST auth/logout`, `GET auth/me`, `GET/POST users`, `GET users/{userId}`, `GET roles`, `GET health` | `auth/password/*`, `PUT/DELETE users/{userId}` |
+| Catálogo | `GET/POST products`, `GET products/{productId}`, `GET/POST categories`, `GET health` | `PUT/DELETE products/{productId}`, `categories/{categoryId}` |
+| Inventario | `GET warehouses`, `GET stock`, `GET fefo-suggestion`, `GET/POST movements`, `GET/POST transfers`, `GET transfers/{transferId}`, `POST transfers/{transferId}/approve`, `/dispatch`, `/receive`, `POST internal/entries`, `GET health` | `warehouses/{warehouseId}`, `stock/consolidated`, `movements/{movementId}`, `transfers/{transferId}/reject`, `/cancel`, `min-stock`, `alerts/low-stock`, `customer-returns`, `lots/{lotNumber}/trace`, `internal/exits` |
+| Compras | `GET/POST suppliers`, `GET/POST purchase-orders`, `GET purchase-orders/{orderId}`, `POST purchase-orders/{orderId}/approve`, `/send`, `GET/POST purchase-orders/{orderId}/receipts`, `GET health` | `suppliers/{supplierId}` y sus productos, `PUT purchase-orders/{orderId}`, `/cancel`, `supplier-returns*`, `settings/approval-threshold` |
+| Reportes | `GET dashboard`, `GET reports/stock`, `GET sync/status`, `POST sync/run`, `GET health` | `reports/movements`, `/expiring-lots`, `/pending-orders`, `/returns`, `/valuation`, `/rotation`, `alerts/expiry` |
+| Gateway | `GET health` y proxy `ANY /api/v1/{path}` con las reglas de enrutamiento de arriba | — |
