@@ -1,0 +1,2 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,Rechazo sin token,"CatchResponseError('esperado 401, recibido 0')",151,2026-12-12T05:08:39Z,2026-12-12T05:10:23Z

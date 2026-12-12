@@ -1,0 +1,2 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,Login,"CatchResponseError('esperado 200, recibido 503')",3438,2026-12-12T05:22:28Z,2026-12-12T05:26:17Z
