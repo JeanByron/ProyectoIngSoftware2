@@ -53,8 +53,7 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
           livenessProbe:
-            httpGet:
-              path: /api/v1/health
+            tcpSocket:
               port: 8001
             initialDelaySeconds: 30
             periodSeconds: 10
