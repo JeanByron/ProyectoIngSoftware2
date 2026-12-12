@@ -1,9 +1,10 @@
 import time
+import os
 
 import requests
 from locust import HttpUser, between, events, task
 
-HOST = "http://127.0.0.1:8000/api/v1"
+HOST = os.getenv("URL_GATEWAY", "http://127.0.0.1:8000/api/v1")
 CLAVE = "Clave*2026"
 USUARIOS = ("gerente", "jefe.compras", "jefe.bodega", "bodeguero.anserma", "vendedor.manizales")
 TOKENS = {}
