@@ -26,5 +26,14 @@ curl http://localhost:8000/api/v1/health
 ```
 Para Kubernetes, ver [docs/instalacion.md](docs/instalacion.md).
 
+## Frontend (React + Vite)
+Interfaz para los empleados de AgroInsumos; todas sus peticiones pasan por el API Gateway.
+```bash
+kubectl port-forward -n agroinsumos svc/gateway 8000:80   # en otra terminal
+cd frontend
+npm install
+npm run dev   # http://localhost:5173
+```
+
 ## Bitácora de uso de IA
 [Ver la bitácora en Google Sheets](https://docs.google.com/spreadsheets/d/13mlqHSN9HFOpB7BX4DaqUa0mTZ5_LXIFLT02Q2K1Mr8/edit?usp=sharing)
