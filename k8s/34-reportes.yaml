@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reportes
+  namespace: agroinsumos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: reportes
+  template:
+    metadata:
+      labels:
+        app: reportes
+    spec:
+      containers:
+        - name: reportes
+          image: agroinsumos/reportes:1.0
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8005
+          envFrom:
+            - configMapRef:
+                name: agroinsumos-config
+          env:
+            - name: MONGO_DB
+              value: reportes
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8005
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8005
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reportes
+  namespace: agroinsumos
+spec:
+  type: ClusterIP
+  selector:
+    app: reportes
+  ports:
+    - port: 8005
+      targetPort: 8005

@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identidad
+  namespace: agroinsumos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: identidad
+  template:
+    metadata:
+      labels:
+        app: identidad
+    spec:
+      initContainers:
+        - name: esperar-mysql
+          image: busybox:1.36
+          command: ["sh", "-c", "until nc -z mysql-identidad 3306; do echo esperando MySQL; sleep 2; done"]
+      containers:
+        - name: identidad
+          image: agroinsumos/identidad:1.0
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: agroinsumos-config
+          env:
+            - name: DB_HOST
+              value: mysql-identidad
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_NAME
+              value: identidad
+            - name: DB_USER
+              value: root
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agroinsumos-secrets
+                  key: MYSQL_ROOT_PASSWORD
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agroinsumos-secrets
+                  key: JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8001
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8001
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identidad
+  namespace: agroinsumos
+spec:
+  type: ClusterIP
+  selector:
+    app: identidad
+  ports:
+    - port: 8001
+      targetPort: 8001

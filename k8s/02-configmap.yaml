@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agroinsumos-config
+  namespace: agroinsumos
+data:
+  IDENTIDAD_URL: http://identidad:8001/api/v1
+  CATALOGO_URL: http://catalogo:8002/api/v1
+  INVENTARIO_URL: http://inventario:8003/api/v1
+  COMPRAS_URL: http://compras:8004/api/v1
+  REPORTES_URL: http://reportes:8005/api/v1
+  MONGO_URI: mongodb://mongo:27017
