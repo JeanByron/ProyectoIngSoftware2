@@ -4,5 +4,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+ENV DJANGO_SETTINGS_MODULE=config.settings
 EXPOSE 8001
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8001 --noreload"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:8001 --workers 2 --threads 4 'django.core.wsgi:get_wsgi_application()'"]
