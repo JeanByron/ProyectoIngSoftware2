@@ -21,3 +21,14 @@ class Usuario(models.Model):
             "role": self.role, "warehouseIds": self.warehouse_ids, "active": self.active,
             "createdAt": self.created_at.isoformat(),
         }
+
+
+class PasswordResetToken(models.Model):
+    token = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name="reset_tokens")
+    expires_at = models.DateTimeField()
+    used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "password_reset_tokens"
