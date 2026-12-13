@@ -11,10 +11,13 @@ const VISTAS = [
   { id: 'existencias', nombre: 'Existencias', icono: 'existencias' },
   { id: 'despacho', nombre: 'Despachar venta', icono: 'despacho', roles: ['JEFE_BODEGA', 'BODEGUERO'] },
   { id: 'traslados', nombre: 'Traslados', icono: 'traslados', roles: ['GERENTE', 'JEFE_BODEGA', 'BODEGUERO', 'VENDEDOR', 'AUDITOR'] },
-  { id: 'devoluciones', nombre: 'Devoluciones', icono: 'devoluciones', roles: ['GERENTE', 'JEFE_BODEGA', 'BODEGUERO', 'AUDITOR'] },
+  { id: 'devoluciones', nombre: 'Devoluciones de clientes', icono: 'devoluciones', roles: ['GERENTE', 'JEFE_BODEGA', 'BODEGUERO', 'AUDITOR'] },
+  { id: 'devprov', nombre: 'Devoluciones a proveedor', icono: 'devoluciones', roles: ['GERENTE', 'JEFE_COMPRAS', 'AUX_COMPRAS', 'JEFE_BODEGA', 'AUDITOR'] },
   { id: 'alertas', nombre: 'Alertas', icono: 'alertas', roles: ALERTAS },
   { id: 'trazabilidad', nombre: 'Trazabilidad de lote', icono: 'trazabilidad', roles: ['GERENTE', 'JEFE_COMPRAS', 'JEFE_BODEGA', 'AUDITOR'] },
   { id: 'compras', nombre: 'Órdenes de compra', icono: 'compras', roles: GESTION },
+  { id: 'proveedores', nombre: 'Proveedores', icono: 'proveedores', roles: ['GERENTE', 'JEFE_COMPRAS', 'AUX_COMPRAS', 'AUDITOR'] },
+  { id: 'usuarios', nombre: 'Usuarios', icono: 'usuarios', roles: ['ADMIN'] },
   { id: 'reportes', nombre: 'Reportes', icono: 'reportes', roles: ['GERENTE', 'JEFE_COMPRAS', 'AUX_COMPRAS', 'JEFE_BODEGA', 'AUDITOR'] },
   { id: 'tablero', nombre: 'Tablero', icono: 'tablero', roles: GESTION },
 ]
@@ -28,7 +31,8 @@ const pesos = (n) =>
 const numero = (n) => (n == null ? '—' : Number(n).toLocaleString('es-CO'))
 
 async function api(ruta, token, opciones = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(opciones.headers || {}) }
+  const archivo = opciones.body instanceof FormData
+  const headers = { ...(archivo ? {} : { 'Content-Type': 'application/json' }), ...(opciones.headers || {}) }
   if (token) headers.Authorization = `Bearer ${token}`
   const r = await fetch(API + ruta, { ...opciones, headers })
   const datos = await r.json().catch(() => ({}))
@@ -63,9 +67,54 @@ function SelectorBodega({ bodegas, valor, cambiar }) {
   )
 }
 
+function Recuperar({ avisar, volver }) {
+  const [paso, setPaso] = useState('correo')
+  const [correo, setCorreo] = useState('')
+  const [token, setToken] = useState('')
+  const [nueva, setNueva] = useState('')
+
+  async function pedir(e) {
+    e.preventDefault()
+    try {
+      await api('/auth/password/forgot', null, { method: 'POST', body: JSON.stringify({ email: correo.trim() }) })
+      avisar('Si el correo está registrado, se generó un código de recuperación.')
+      setPaso('codigo')
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  async function cambiar(e) {
+    e.preventDefault()
+    try {
+      await api('/auth/password/reset', null, { method: 'POST', body: JSON.stringify({ token: token.trim(), newPassword: nueva }) })
+      avisar('Contraseña actualizada. Ya puedes iniciar sesión.')
+      volver()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  return paso === 'correo' ? (
+    <form onSubmit={pedir}>
+      <h2>Recuperar contraseña</h2>
+      <p className="ayuda">Escribe el correo de tu usuario y te generamos un código de recuperación.</p>
+      <label>Correo <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required /></label>
+      <button className="primario">Generar código</button>
+      <button type="button" className="enlace" onClick={volver}>Volver a iniciar sesión</button>
+    </form>
+  ) : (
+    <form onSubmit={cambiar}>
+      <h2>Nueva contraseña</h2>
+      <p className="ayuda">Pega el código de recuperación (vence en 30 minutos) y elige una contraseña de al menos 8 caracteres.</p>
+      <label>Código <input value={token} onChange={(e) => setToken(e.target.value)} required /></label>
+      <label>Nueva contraseña <input type="password" minLength={8} value={nueva} onChange={(e) => setNueva(e.target.value)} required autoComplete="new-password" /></label>
+      <button className="primario">Cambiar contraseña</button>
+      <button type="button" className="enlace" onClick={volver}>Volver a iniciar sesión</button>
+    </form>
+  )
+}
+
 function Login({ alEntrar, avisar }) {
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
+  const [recuperando, setRecuperando] = useState(false)
 
   async function entrar(e) {
     e.preventDefault()
@@ -81,7 +130,7 @@ function Login({ alEntrar, avisar }) {
   }
 
   const demo = [['gerente', 'Gerente'], ['jefe.bodega', 'Jefe de bodega'], ['bodeguero.anserma', 'Bodeguero'],
-    ['vendedor.manizales', 'Vendedor']]
+    ['vendedor.manizales', 'Vendedor'], ['jefe.compras', 'Jefe de compras'], ['admin', 'Administrador']]
 
   return (
     <div className="ingreso">
@@ -93,12 +142,14 @@ function Login({ alEntrar, avisar }) {
         <Paisaje className="ingreso-montes" />
       </section>
       <section className="ingreso-form">
+        {recuperando ? <Recuperar avisar={avisar} volver={() => setRecuperando(false)} /> : (
         <form onSubmit={entrar}>
           <h2>Iniciar sesión</h2>
           <p className="ayuda">Entra con tu usuario de AgroInsumos.</p>
           <label>Usuario <input value={usuario} onChange={(e) => setUsuario(e.target.value)} required autoComplete="username" /></label>
           <label>Contraseña <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} required autoComplete="current-password" /></label>
           <button className="primario">Entrar</button>
+          <button type="button" className="enlace" onClick={() => setRecuperando(true)}>¿Olvidaste tu contraseña?</button>
           <div className="demo">
             <p className="ayuda">Usuarios de prueba para la demostración:</p>
             <div className="chips">
@@ -108,14 +159,20 @@ function Login({ alEntrar, avisar }) {
             </div>
           </div>
         </form>
+        )}
       </section>
     </div>
   )
 }
 
-function Productos({ llamar, avisar }) {
+const TIPOS = ['FERTILIZANTE', 'AGROQUIMICO', 'SEMILLA', 'HERRAMIENTA', 'REPUESTO']
+const UNIDADES = ['BULTO', 'LITRO', 'KILO', 'UNIDAD']
+
+function Productos({ llamar, avisar, rol }) {
   const [q, setQ] = useState('')
   const [filas, setFilas] = useState(null)
+  const [edicion, setEdicion] = useState(null)
+  const editor = ['ADMIN', 'JEFE_COMPRAS'].includes(rol)
 
   async function buscar(e) {
     e?.preventDefault()
@@ -129,18 +186,61 @@ function Productos({ llamar, avisar }) {
 
   useEffect(() => { buscar() }, [])
 
+  async function guardar(e) {
+    e.preventDefault()
+    try {
+      const { id, active, createdAt, updatedAt, ...datos } = edicion
+      await llamar(`/products/${encodeURIComponent(id)}`, { method: 'PUT',
+        body: JSON.stringify({ ...datos, referencePrice: Number(datos.referencePrice) }) })
+      avisar(`Producto ${datos.code} actualizado.`)
+      setEdicion(null)
+      buscar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  async function darDeBaja(p) {
+    if (!window.confirm(`¿Dar de baja ${p.name}? Dejará de ofrecerse, pero se conserva su historial.`)) return
+    try {
+      await llamar(`/products/${encodeURIComponent(p.id)}`, { method: 'DELETE' })
+      avisar(`${p.name} quedó dado de baja.`)
+      buscar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  const campo = (k) => (e) => setEdicion({ ...edicion, [k]: e.target.value })
+
   return (
     <section className="caja">
       <form className="fila" onSubmit={buscar}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre (ej. urea)" />
         <button>Buscar</button>
       </form>
+      {edicion && (
+        <form className="edicion" onSubmit={guardar}>
+          <h3>Editar {edicion.code}</h3>
+          <div className="fila">
+            <input value={edicion.name} onChange={campo('name')} placeholder="Nombre" required />
+            <select value={edicion.type} onChange={campo('type')}>{TIPOS.map((t) => <option key={t}>{t}</option>)}</select>
+            <select value={edicion.unit} onChange={campo('unit')}>{UNIDADES.map((u) => <option key={u}>{u}</option>)}</select>
+            <input type="number" min="0" value={edicion.referencePrice} onChange={campo('referencePrice')} placeholder="Precio" required />
+            <button>Guardar cambios</button>
+            <button type="button" className="secundario" onClick={() => setEdicion(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
       <Tabla filas={filas} columnas={[
         ['Código', (p) => p.code],
         ['Nombre', (p) => p.name],
         ['Tipo', (p) => p.type],
         ['Unidad', (p) => p.unit],
         ['Precio ref.', (p) => pesos(p.referencePrice)],
+        ['Estado', (p) => <Estado valor={p.active === false ? 'INACTIVO' : 'ACTIVO'} />],
+        ...(editor ? [['Acciones', (p) => p.active === false ? '—' : (
+          <span className="acciones">
+            <button className="mini" onClick={() => setEdicion({ ...p })}>Editar</button>
+            <button className="mini peligro" onClick={() => darDeBaja(p)}>Dar de baja</button>
+          </span>
+        )]] : []),
       ]} />
     </section>
   )
@@ -234,12 +334,21 @@ function Despacho({ llamar, avisar, productos, propias }) {
   )
 }
 
-function Compras({ llamar, avisar }) {
+function Compras({ llamar, avisar, rol }) {
   const [filas, setFilas] = useState(null)
+  const cargar = () => llamar('/purchase-orders?size=100').then((d) => setFilas(d.items)).catch((err) => avisar(err.message, 'error'))
+  useEffect(() => { cargar() }, [])
+  const puedeCancelar = (o) => ['JEFE_COMPRAS', 'GERENTE'].includes(rol) && ['BORRADOR', 'APROBADA', 'ENVIADA'].includes(o.status)
 
-  useEffect(() => {
-    llamar('/purchase-orders?size=100').then((d) => setFilas(d.items)).catch((err) => avisar(err.message, 'error'))
-  }, [])
+  async function cancelar(o) {
+    const motivo = window.prompt(`Motivo para cancelar la orden ${o.number}`)
+    if (!motivo) return
+    try {
+      await llamar(`/purchase-orders/${o.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: motivo }) })
+      avisar(`Orden ${o.number} cancelada.`)
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
 
   return (
     <section className="caja">
@@ -250,6 +359,230 @@ function Compras({ llamar, avisar }) {
         ['Estado', (o) => <Estado valor={o.status} />],
         ['Total', (o) => pesos(o.total)],
         ['Entrega', (o) => (o.expectedDeliveryDate || '').slice(0, 10)],
+        ['', (o) => puedeCancelar(o) ? <button className="mini peligro" onClick={() => cancelar(o)}>Cancelar</button> : ''],
+      ]} />
+    </section>
+  )
+}
+
+function Proveedores({ llamar, avisar, rol }) {
+  const [filas, setFilas] = useState(null)
+  const [edicion, setEdicion] = useState(null)
+  const cargar = () => llamar('/suppliers?size=100').then((d) => setFilas(d.items)).catch((err) => avisar(err.message, 'error'))
+  useEffect(() => { cargar() }, [])
+  const campo = (k) => (e) => setEdicion({ ...edicion, [k]: e.target.value })
+
+  async function guardar(e) {
+    e.preventDefault()
+    try {
+      await llamar(`/suppliers/${edicion.id}`, { method: 'PUT', body: JSON.stringify({
+        ...edicion, defaultLeadTimeDays: edicion.defaultLeadTimeDays === '' ? null : Number(edicion.defaultLeadTimeDays) }) })
+      avisar(`Proveedor ${edicion.name} actualizado.`)
+      setEdicion(null)
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  return (
+    <section className="caja">
+      {edicion && (
+        <form className="edicion" onSubmit={guardar}>
+          <h3>Editar proveedor</h3>
+          <div className="fila">
+            <input value={edicion.nit || ''} onChange={campo('nit')} placeholder="NIT" required />
+            <input value={edicion.name || ''} onChange={campo('name')} placeholder="Razón social" required />
+            <input value={edicion.contactName || ''} onChange={campo('contactName')} placeholder="Contacto" />
+            <input type="email" value={edicion.email || ''} onChange={campo('email')} placeholder="Correo" />
+            <input value={edicion.phone || ''} onChange={campo('phone')} placeholder="Teléfono" />
+            <input value={edicion.city || ''} onChange={campo('city')} placeholder="Ciudad" />
+            <input type="number" min="0" value={edicion.defaultLeadTimeDays ?? ''} onChange={campo('defaultLeadTimeDays')} placeholder="Días de entrega" />
+            <button>Guardar cambios</button>
+            <button type="button" className="secundario" onClick={() => setEdicion(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      <Tabla filas={filas} columnas={[
+        ['NIT', (p) => p.nit], ['Proveedor', (p) => p.name], ['Contacto', (p) => p.contactName],
+        ['Correo', (p) => p.email], ['Ciudad', (p) => p.city], ['Días de entrega', (p) => p.defaultLeadTimeDays],
+        ...(rol === 'JEFE_COMPRAS' ? [['', (p) => <button className="mini" onClick={() => setEdicion({ ...p })}>Editar</button>]] : []),
+      ]} />
+    </section>
+  )
+}
+
+function Usuarios({ llamar, avisar, bodegas }) {
+  const [filas, setFilas] = useState(null)
+  const [edicion, setEdicion] = useState(null)
+  const cargar = () => llamar('/users?size=100').then((d) => setFilas(d.items)).catch((err) => avisar(err.message, 'error'))
+  useEffect(() => { cargar() }, [])
+
+  async function guardar(e) {
+    e.preventDefault()
+    try {
+      await llamar(`/users/${edicion.id}`, { method: 'PUT', body: JSON.stringify({
+        fullName: edicion.fullName, email: edicion.email, role: edicion.role, warehouseIds: edicion.warehouseIds }) })
+      avisar(`Usuario ${edicion.username} actualizado.`)
+      setEdicion(null)
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  async function cambiarEstado(u) {
+    try {
+      if (u.active) await llamar(`/users/${u.id}`, { method: 'DELETE' })
+      else await llamar(`/users/${u.id}`, { method: 'PUT', body: JSON.stringify({ active: true }) })
+      avisar(`${u.username} quedó ${u.active ? 'desactivado' : 'activo'}.`)
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  const alternarBodega = (id) => setEdicion({ ...edicion, warehouseIds: edicion.warehouseIds.includes(id)
+    ? edicion.warehouseIds.filter((w) => w !== id) : [...edicion.warehouseIds, id] })
+
+  return (
+    <section className="caja">
+      {edicion && (
+        <form className="edicion" onSubmit={guardar}>
+          <h3>Editar {edicion.username}</h3>
+          <div className="fila">
+            <input value={edicion.fullName} onChange={(e) => setEdicion({ ...edicion, fullName: e.target.value })} placeholder="Nombre" required />
+            <input type="email" value={edicion.email} onChange={(e) => setEdicion({ ...edicion, email: e.target.value })} placeholder="Correo" required />
+            <select value={edicion.role} onChange={(e) => setEdicion({ ...edicion, role: e.target.value })}>
+              {Object.entries(ROLES).map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+            </select>
+          </div>
+          <div className="fila">
+            <span className="ayuda">Bodegas:</span>
+            {bodegas.map((b) => (
+              <label key={b.id} className="casilla">
+                <input type="checkbox" checked={edicion.warehouseIds.includes(b.id)} onChange={() => alternarBodega(b.id)} /> {b.name}
+              </label>
+            ))}
+            <span className="ayuda">(ninguna = todas)</span>
+          </div>
+          <div className="fila">
+            <button>Guardar cambios</button>
+            <button type="button" className="secundario" onClick={() => setEdicion(null)}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      <Tabla filas={filas} columnas={[
+        ['Usuario', (u) => u.username], ['Nombre', (u) => u.fullName], ['Rol', (u) => ROLES[u.role] || u.role],
+        ['Bodegas', (u) => (u.warehouseIds.length ? u.warehouseIds.join(', ') : 'Todas')],
+        ['Estado', (u) => <Estado valor={u.active ? 'ACTIVO' : 'INACTIVO'} />],
+        ['Acciones', (u) => (
+          <span className="acciones">
+            <button className="mini" onClick={() => setEdicion({ ...u, warehouseIds: [...u.warehouseIds] })}>Editar</button>
+            <button className={`mini ${u.active ? 'peligro' : ''}`} onClick={() => cambiarEstado(u)}>{u.active ? 'Desactivar' : 'Activar'}</button>
+          </span>
+        )],
+      ]} />
+    </section>
+  )
+}
+
+const MOTIVOS_PROVEEDOR = { VENCIMIENTO: 'Vencimiento', DANO: 'Daño', DEFECTO: 'Defecto' }
+
+function DevolucionesProveedor({ llamar, avisar, rol, productos }) {
+  const [filas, setFilas] = useState(null)
+  const [ordenes, setOrdenes] = useState([])
+  const [f, setF] = useState({ orden: '', producto: '', lote: '', cantidad: 1, motivo: 'DANO', observaciones: '' })
+  const puedeCrear = ['JEFE_COMPRAS', 'AUX_COMPRAS', 'JEFE_BODEGA'].includes(rol)
+
+  const cargar = () => llamar('/supplier-returns?size=100').then((d) => setFilas([...d.items].reverse()))
+    .catch((err) => avisar(err.message, 'error'))
+  useEffect(() => {
+    cargar()
+    if (puedeCrear) {
+      llamar('/purchase-orders?size=100').then((d) => setOrdenes(d.items.filter((o) => ['RECIBIDA', 'RECIBIDA_PARCIAL'].includes(o.status))))
+        .catch(() => setOrdenes([]))
+    }
+  }, [])
+
+  const orden = ordenes.find((o) => String(o.id) === String(f.orden)) || ordenes[0]
+  const lineas = orden?.lines || []
+  const producto = f.producto || lineas[0]?.productId || ''
+
+  async function crear(e) {
+    e.preventDefault()
+    try {
+      await llamar('/supplier-returns', { method: 'POST', body: JSON.stringify({
+        supplierId: orden.supplierId, purchaseOrderId: orden.id, warehouseId: orden.destinationWarehouseId,
+        reason: f.motivo, observations: f.observaciones || undefined,
+        lines: [{ productId: producto, lotNumber: f.lote.trim() || undefined, quantity: Number(f.cantidad) }] }) })
+      avisar('Devolución registrada. Queda en estado "Solicitada" hasta enviarla.')
+      setF({ ...f, lote: '', observaciones: '' })
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  async function accion(r, paso) {
+    const opciones = { method: 'POST' }
+    if (paso === 'accept') opciones.body = JSON.stringify({ resolution: window.prompt('Resolución del proveedor (ej. nota crédito)') || '' })
+    if (paso === 'reject') {
+      const motivo = window.prompt('Motivo por el que el proveedor rechazó la devolución')
+      if (!motivo) return
+      opciones.body = JSON.stringify({ reason: motivo })
+    }
+    try {
+      await llamar(`/supplier-returns/${r.id}/${paso}`, opciones)
+      avisar(paso === 'send' ? 'Devolución enviada: la mercancía salió del inventario.' : `Devolución ${r.number} actualizada.`)
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  async function subirEvidencia(r, archivo) {
+    if (!archivo) return
+    const datos = new FormData()
+    datos.append('file', archivo)
+    try {
+      await llamar(`/supplier-returns/${r.id}/evidences`, { method: 'POST', body: datos })
+      avisar('Evidencia adjuntada.')
+      cargar()
+    } catch (err) { avisar(err.message, 'error') }
+  }
+
+  return (
+    <section className="caja">
+      {puedeCrear && (ordenes.length === 0 ? <p className="ayuda">No hay órdenes recibidas para devolver.</p> : (
+        <form className="fila" onSubmit={crear}>
+          <select value={orden?.id || ''} onChange={(e) => setF({ ...f, orden: e.target.value, producto: '' })}>
+            {ordenes.map((o) => <option key={o.id} value={o.id}>{o.number} – {o.supplierName}</option>)}
+          </select>
+          <select value={producto} onChange={(e) => setF({ ...f, producto: e.target.value })}>
+            {lineas.map((l) => <option key={l.productId} value={l.productId}>{l.productName || l.productCode}</option>)}
+          </select>
+          <input placeholder="Lote" value={f.lote} onChange={(e) => setF({ ...f, lote: e.target.value })} />
+          <input type="number" min="1" value={f.cantidad} onChange={(e) => setF({ ...f, cantidad: e.target.value })} />
+          <select value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}>
+            {Object.entries(MOTIVOS_PROVEEDOR).map(([id, t]) => <option key={id} value={id}>{t}</option>)}
+          </select>
+          <input placeholder="Observaciones" value={f.observaciones} onChange={(e) => setF({ ...f, observaciones: e.target.value })} />
+          <button>Registrar devolución</button>
+        </form>
+      ))}
+      <Tabla filas={filas} columnas={[
+        ['Número', (r) => r.number],
+        ['Productos', (r) => r.lines.map((l) => `${nombre(productos, l.productId)}${l.lotNumber ? ` (${l.lotNumber})` : ''} × ${numero(l.quantity)}`).join(', ')],
+        ['Bodega', (r) => r.warehouseId],
+        ['Motivo', (r) => MOTIVOS_PROVEEDOR[r.reason] || r.reason],
+        ['Estado', (r) => <Estado valor={r.status} />],
+        ['Evidencias', (r) => r.evidences.length],
+        ['Acciones', (r) => (
+          <span className="acciones">
+            {r.status === 'SOLICITADA' && ['JEFE_COMPRAS', 'JEFE_BODEGA'].includes(rol) &&
+              <button className="mini" onClick={() => accion(r, 'send')}>Enviar</button>}
+            {r.status === 'ENVIADA' && rol === 'JEFE_COMPRAS' && <>
+              <button className="mini" onClick={() => accion(r, 'accept')}>Aceptada</button>
+              <button className="mini peligro" onClick={() => accion(r, 'reject')}>Rechazada</button>
+            </>}
+            {['JEFE_COMPRAS', 'AUX_COMPRAS', 'JEFE_BODEGA', 'BODEGUERO'].includes(rol) && (
+              <label className="mini adjuntar">Foto
+                <input type="file" accept="image/png,image/jpeg" hidden onChange={(e) => subirEvidencia(r, e.target.files[0])} />
+              </label>
+            )}
+          </span>
+        )],
       ]} />
     </section>
   )
@@ -572,7 +905,9 @@ function Inicio({ llamar, bodegas, propias, rol, user, irA }) {
   useEffect(() => {
     llamar('/stock?size=100').then((d) => setStock(d.items)).catch(() => setStock([]))
     if (ALERTAS.includes(rol)) llamar('/alerts/low-stock?status=ACTIVA').then(setBajo).catch(() => setBajo(null))
-    llamar('/transfers?size=100').then((d) => setTraslados([...d.items].reverse().slice(0, 5))).catch(() => setTraslados(null))
+    if (VISTAS.find((v) => v.id === 'traslados').roles.includes(rol)) {
+      llamar('/transfers?size=100').then((d) => setTraslados([...d.items].reverse().slice(0, 5))).catch(() => setTraslados(null))
+    }
   }, [])
 
   const ids = propias.map((b) => b.id)
@@ -709,7 +1044,7 @@ export default function App() {
   useEffect(() => {
     if (!sesion) return
     llamar('/warehouses').then(setBodegas).catch((err) => avisar(err.message, 'error'))
-    llamar('/products?size=100').then((d) => setProductos(d.items)).catch((err) => avisar(err.message, 'error'))
+    llamar('/products?size=100').then((d) => setProductos(d.items.filter((p) => p.active !== false))).catch((err) => avisar(err.message, 'error'))
     if (ALERTAS.includes(sesion.user.role)) {
       llamar('/alerts/low-stock?status=ACTIVA').then((a) => setAlertasActivas(a.length)).catch(() => setAlertasActivas(0))
     }
@@ -735,7 +1070,7 @@ export default function App() {
   const actual = vista || 'inicio'
   const irA = (id) => { setVista(id); setMenuAbierto(false) }
   const comunes = { llamar, avisar, bodegas, propias, productos, rol: user.role, user, irA }
-  const iniciales = user.fullName.split(' ').map((p) => p[0]).slice(0, 2).join('')
+  const iniciales = user.fullName.split(' ').filter((p) => p.length > 2).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   const fecha = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })
 
   return (
@@ -789,6 +1124,9 @@ export default function App() {
           {actual === 'compras' && <Compras {...comunes} />}
           {actual === 'reportes' && <Reportes {...comunes} />}
           {actual === 'tablero' && <Tablero {...comunes} />}
+          {actual === 'devprov' && <DevolucionesProveedor {...comunes} />}
+          {actual === 'proveedores' && <Proveedores {...comunes} />}
+          {actual === 'usuarios' && <Usuarios {...comunes} />}
         </main>
       </div>
       {aviso_}

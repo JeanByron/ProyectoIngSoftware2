@@ -76,6 +76,21 @@ kubectl delete pod -n agroinsumos -l app=catalogo
 kubectl delete pod -n agroinsumos -l app=mysql-inventario
 ```
 
+## Frontend (React + Vite)
+Con el `port-forward` del paso 5 abierto:
+```bash
+cd frontend
+npm install
+npm run dev   # http://localhost:5173
+```
+Vite reenvía las peticiones `/api` al Gateway, así que el navegador nunca habla directamente con los servicios.
+
+## Recuperación de contraseña en la demostración
+El sistema no envía correos: el token de recuperación queda en el registro de Identidad.
+```bash
+kubectl logs deployment/identidad -n agroinsumos | grep "Token de recuperación" | tail -1
+```
+
 ## Problemas frecuentes
 - **"Docker Desktop has only XXXX MB"**: sube la memoria de Docker Desktop y recrea el clúster con `minikube delete` y el paso 1.
 - **"no space left on device"**: borra `~/.minikube/cache/images` y corre `docker image prune -f`.

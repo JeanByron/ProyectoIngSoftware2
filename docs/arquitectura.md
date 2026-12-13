@@ -43,7 +43,7 @@ Rutas públicas (sin token): `POST auth/login`, `POST auth/password/forgot` y `P
 |---|---|---|---|
 | 1 | Compras → Inventario | `POST /internal/entries` (recepción de OC) y `POST /internal/exits` (devolución a proveedor, pendiente) | `Idempotency-Key` = id de la recepción. |
 | 2 | Compras → Catálogo | `GET /products/{id}` | Validar el producto al crear una OC (no crítica). |
-| 3 | Reportes → Inventario | `GET /stock` | Sondeo cada 5 min (`POLL_SECONDS=300`); guarda la copia en MongoDB. Fuera de la ruta crítica. Hoy copia el stock completo; el filtro `updatedSince` está en el contrato. |
+| 3 | Reportes → Inventario, Catálogo y Compras | `GET /stock`, `/movements`, `/customer-returns`, `/products`, `/purchase-orders`, `/supplier-returns` | Sondeo cada 5 min (`POLL_SECONDS=300`); guarda la copia en MongoDB. Fuera de la ruta crítica. Copia las listas completas; el filtro `updatedSince` está en el contrato. |
 
 ## 5. Decisiones de consistencia y tolerancia a fallos
 
@@ -52,7 +52,7 @@ Rutas públicas (sin token): `POST auth/login`, `POST auth/password/forgot` y `P
 - **Idempotencia**: escrituras reintentables (movimientos, traslados, recepciones) aceptan `Idempotency-Key`; la misma clave devuelve la misma respuesta sin repetir el efecto.
 - **Reintentos** solo en el Gateway y solo para `GET`: máximo 2, con esperas de 200 ms y 400 ms.
 - **Timeouts**: 5 s en el Gateway, 2 s en llamadas internas. Si un servicio no responde, el Gateway devuelve 503 con el error estándar.
-- **Reportes** tolera la caída de Inventario: sirve la última copia y marca la fuente como `stale`.
+- **Reportes** tolera la caída de cualquiera de sus fuentes: sirve la última copia y marca esa fuente como `stale`.
 - Circuit breaker: previsto a futuro.
 
 ## 6. Convenciones de la API

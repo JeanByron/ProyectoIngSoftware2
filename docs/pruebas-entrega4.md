@@ -28,12 +28,12 @@ Resultados: `tests/locust/sebastian/resultados_k8s/` (Entrega 4) y `tests/locust
 | P14 | Rechazo sin token | 200 | 0 % | 4 ms | 24 ms | 0,7 % | 6 ms | 1200 ms |
 | P15 | Uso mixto con Catálogo caído | 50 | 8,2 % | 13 ms | 620 ms | **3,1 %** | 15 ms | **78 ms** |
 
-Todas las consultas (P02 a P11, P13) cumplen el RNF06 (p95 < 2 s). P15 no aplica el criterio de fallos porque Catálogo se apaga a propósito.
+Todas las consultas (P02 a P11, P13) cumplen el criterio de rendimiento (RNF05: p95 < 2 s). P15 no aplica el criterio de fallos porque Catálogo se apaga a propósito.
 
 ## Hallazgos
 
 1. **El login es el cuello de botella.** Cada login cifra la contraseña a propósito, lo que cuesta unos 0,4 s de CPU. P12 pide unos 66 logins por segundo; la fila crece, las peticiones agotan el timeout de 5 s del Gateway y el sistema colapsa por congestión. Subir Identidad a 1 CPU y pasar a gunicorn bajó la mediana del login de 470 a 370 ms (P01).
-2. **Una liveness por HTTP reinicia pods sanos bajo carga.** En la primera corrida, Identidad se reinició 4 veces durante P12 y el Gateway 6 veces durante P14: `/health` quedaba en la misma fila que la carga y no respondía a tiempo. Los reinicios dejaron sin token a P13 (100 % de fallos) y sin Gateway a P15. Solución: la liveness pasó a `tcpSocket` (solo verifica que el proceso acepta conexiones) y la readiness se quedó en HTTP. Después del cambio: 0 reinicios y P13 con 0 % de fallos.
+2. **Una liveness por HTTP reinicia pods sanos bajo carga.** En la primera corrida, Identidad se reinició 4 veces durante P12 y el Gateway 5 veces durante P14: `/health` quedaba en la misma fila que la carga y no respondía a tiempo. Los reinicios dejaron sin token a P13 (100 % de fallos) y sin Gateway a P15. Solución: la liveness pasó a `tcpSocket` (solo verifica que el proceso acepta conexiones) y la readiness se quedó en HTTP. Después del cambio: 0 reinicios y P13 con 0 % de fallos.
 3. **Kubernetes mejora la resiliencia.** Al escalar Catálogo a 0 réplicas, Kubernetes lo saca del Service y el Gateway responde 503 al instante: P15 bajó de 8,2 % a 3,1 % de fallos y su p95 de 620 a 78 ms.
 4. **El entorno local limita la carga alta.** P13 y P14 empeoraron porque los 12 pods comparten las 4 CPU del nodo de minikube y hay un salto de red extra (kube-proxy). Con Docker Compose, cada contenedor usaba la CPU de Docker Desktop directamente.
 
