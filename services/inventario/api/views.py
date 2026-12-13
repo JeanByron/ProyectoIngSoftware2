@@ -1,13 +1,13 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q, Sum
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .common import body, error, idempotent, page, roles, user
-from .models import Movement, ProductRef, Stock, Transfer, Warehouse
+from .models import CustomerReturn, LowStockAlert, MinStock, Movement, ProductRef, Stock, Transfer, Warehouse
 
 
 def _now():
@@ -15,7 +15,9 @@ def _now():
 
 
 def _fefo(product_id, warehouse_id, quantity, lock=False):
-    qs = Stock.objects.filter(product_id=product_id, warehouse_id=warehouse_id, quantity__gt=0).order_by(
+    # Los lotes vencidos no se sugieren ni se despachan
+    qs = Stock.objects.filter(product_id=product_id, warehouse_id=warehouse_id, quantity__gt=0).filter(
+        Q(expiry_date__isnull=True) | Q(expiry_date__gte=date.today())).order_by(
         F("expiry_date").asc(nulls_last=True), "id")
     if lock:
         qs = qs.select_for_update()
@@ -43,7 +45,30 @@ def _apply(mtype, product_id, warehouse_id, lot, qty, reason, uid, ref_type="MAN
         type=mtype, product_id=product_id, warehouse_id=warehouse_id, lot_number=lot, quantity=qty,
         balance_after=row.quantity, reason=reason, reference_type=ref_type, reference_id=ref_id, user_id=uid,
     )
+    _check_low_stock(product_id, warehouse_id)
     return movement.to_dict()
+
+
+def _check_low_stock(product_id, warehouse_id):
+    """RF13: después de cada movimiento compara el saldo con el stock mínimo y abre o resuelve la alerta."""
+    threshold = MinStock.objects.filter(product_id=product_id, warehouse_id=warehouse_id).first()
+    active = LowStockAlert.objects.filter(product_id=product_id, warehouse_id=warehouse_id, status="ACTIVA").first()
+    if not threshold:
+        return
+    total = Stock.objects.filter(product_id=product_id, warehouse_id=warehouse_id).aggregate(
+        t=Sum("quantity"))["t"] or 0
+    if total < threshold.min_quantity:
+        if active:
+            active.current_quantity = total
+            active.min_quantity = threshold.min_quantity
+            active.save()
+        else:
+            LowStockAlert.objects.create(product_id=product_id, warehouse_id=warehouse_id, current_quantity=total,
+                                         min_quantity=threshold.min_quantity)
+    elif active:
+        active.status, active.current_quantity = "RESUELTA", total
+        active.resolved_at = datetime.now(timezone.utc)
+        active.save()
 
 
 def _filters(request, fields):
@@ -282,4 +307,224 @@ def internal_entries(request):
         created.append(_apply("ENTRADA_COMPRA", product["productId"], data["warehouseId"], lot,
                               float(line["quantity"]), "COMPRA", user(request)["id"], "RECEPCION_OC",
                               data.get("receiptId"), expiry=line.get("expiryDate")))
+    return JsonResponse(created, status=201, safe=False)
+
+
+# ---------------------------------------------------------------------------
+# Entrega 4: operaciones que completan los requerimientos pendientes
+# ---------------------------------------------------------------------------
+
+@csrf_exempt
+@require_http_methods(["GET", "PUT"])
+@roles()
+def warehouse_detail(request, warehouse_id):
+    w = Warehouse.objects.filter(id=warehouse_id).first()
+    if not w:
+        return error(request, 404, "NOT_FOUND", "Bodega no encontrada")
+    if request.method == "PUT":
+        if user(request)["role"] != "ADMIN":
+            return error(request, 403, "FORBIDDEN", "Solo ADMIN actualiza bodegas")
+        data = body(request) or {}
+        for field in ("name", "type", "active"):
+            if field in data:
+                setattr(w, field, data[field])
+        w.save()
+    return JsonResponse(w.to_dict())
+
+
+@require_http_methods(["GET"])
+@roles("GERENTE", "JEFE_COMPRAS", "AUX_COMPRAS", "JEFE_BODEGA", "BODEGUERO", "VENDEDOR", "AUDITOR")
+def stock_consolidated(request):
+    qs = Stock.objects.select_related("product")
+    if request.GET.get("productId"):
+        qs = qs.filter(product_id=request.GET["productId"])
+    grouped = {}
+    for s in qs:
+        g = grouped.setdefault(s.product_id, {"product": s.product.to_dict(), "total": 0, "byWarehouse": {}})
+        g["total"] += s.quantity
+        g["byWarehouse"][s.warehouse_id] = g["byWarehouse"].get(s.warehouse_id, 0) + s.quantity
+    items = [{"product": g["product"], "total": g["total"],
+              "byWarehouse": [{"warehouseId": w, "quantity": q} for w, q in sorted(g["byWarehouse"].items())]}
+             for g in grouped.values()]
+    return JsonResponse(page(request, items))
+
+
+@require_http_methods(["GET"])
+@roles("GERENTE", "JEFE_COMPRAS", "AUX_COMPRAS", "JEFE_BODEGA", "BODEGUERO", "AUDITOR")
+def movement_detail(request, movement_id):
+    m = Movement.objects.filter(id=movement_id).first()
+    return JsonResponse(m.to_dict()) if m else error(request, 404, "NOT_FOUND", "Movimiento no encontrado")
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@roles("JEFE_BODEGA", "BODEGUERO")
+@idempotent
+@transaction.atomic
+def transfer_reject(request, transfer_id):
+    t, err = _transfer_or_404(request, transfer_id, lock=True)
+    if err:
+        return err
+    reason = (body(request) or {}).get("reason")
+    if not reason:
+        return error(request, 400, "VALIDATION_ERROR", "reason es obligatorio")
+    if t.status not in ("SOLICITADO", "EN_TRANSITO"):
+        return error(request, 409, "INVALID_STATE", f"No se puede rechazar en estado {t.status}")
+    uid = user(request)["id"]
+    if t.status == "EN_TRANSITO":
+        # La mercancía despachada vuelve a la bodega de origen
+        for item in t.items:
+            for lot in item["lots"]:
+                _apply("TRASLADO_ENTRADA", item["productId"], t.origin_id, lot["lotNumber"],
+                       lot["dispatchedQuantity"], "DEVOLUCION_TRASLADO", uid, "TRASLADO", str(t.id),
+                       expiry=lot["expiryDate"])
+    _change(t, "RECHAZADO", uid, reason)
+    return JsonResponse(t.to_dict())
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@roles("VENDEDOR", "JEFE_BODEGA")
+@transaction.atomic
+def transfer_cancel(request, transfer_id):
+    t, err = _transfer_or_404(request, transfer_id, lock=True)
+    if err:
+        return err
+    if t.status not in ("SOLICITADO", "APROBADO"):
+        return error(request, 409, "INVALID_STATE", f"No se puede cancelar en estado {t.status}")
+    _change(t, "CANCELADO", user(request)["id"], (body(request) or {}).get("reason", ""))
+    return JsonResponse(t.to_dict())
+
+
+@csrf_exempt
+@require_http_methods(["GET", "PUT"])
+@roles("GERENTE", "JEFE_COMPRAS", "JEFE_BODEGA", "BODEGUERO")
+def min_stock(request):
+    if request.method == "GET":
+        qs = MinStock.objects.filter(**_filters(request, {"productId": "product_id", "warehouseId": "warehouse_id"}))
+        return JsonResponse([m.to_dict() for m in qs], safe=False)
+    if user(request)["role"] not in ("JEFE_COMPRAS", "JEFE_BODEGA"):
+        return error(request, 403, "FORBIDDEN", "Solo jefe de compras o de bodega definen el stock mínimo")
+    data = body(request) or {}
+    try:
+        minimum = float(data.get("minQuantity"))
+    except (TypeError, ValueError):
+        minimum = -1
+    if not data.get("productId") or not Warehouse.objects.filter(id=data.get("warehouseId")).exists() or minimum < 0:
+        return error(request, 400, "VALIDATION_ERROR", "productId, warehouseId válido y minQuantity >= 0")
+    m, _ = MinStock.objects.update_or_create(product_id=data["productId"], warehouse_id=data["warehouseId"],
+                                            defaults={"min_quantity": minimum})
+    _check_low_stock(m.product_id, m.warehouse_id)
+    return JsonResponse(m.to_dict())
+
+
+@require_http_methods(["GET"])
+@roles("GERENTE", "JEFE_COMPRAS", "AUX_COMPRAS", "JEFE_BODEGA", "BODEGUERO")
+def low_stock_alerts(request):
+    qs = LowStockAlert.objects.filter(**_filters(request, {"warehouseId": "warehouse_id", "status": "status"}))
+    if request.GET.get("updatedSince"):
+        qs = qs.filter(updated_at__gte=request.GET["updatedSince"])
+    return JsonResponse([a.to_dict() for a in qs], safe=False)
+
+
+RETURN_REASONS = ("DEFECTUOSO", "ERROR_DESPACHO", "NO_REQUERIDO", "OTRO")
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+@roles("GERENTE", "JEFE_BODEGA", "BODEGUERO", "AUDITOR")
+@idempotent
+def customer_returns(request):
+    if request.method == "GET":
+        qs = CustomerReturn.objects.filter(**_filters(request, {"warehouseId": "warehouse_id",
+                                                                "lotNumber": "lot_number"}))
+        if request.GET.get("updatedSince"):
+            qs = qs.filter(created_at__gte=request.GET["updatedSince"])
+        return JsonResponse(page(request, [r.to_dict() for r in qs]))
+
+    if user(request)["role"] not in ("JEFE_BODEGA", "BODEGUERO"):
+        return error(request, 403, "FORBIDDEN", "Solo bodega registra devoluciones")
+    data = body(request) or {}
+    missing = [f for f in ("productId", "warehouseId", "quantity", "reason", "externalInvoice")
+               if data.get(f) in (None, "")]
+    if missing:
+        return error(request, 400, "VALIDATION_ERROR", "Campos obligatorios faltantes", {"missing": missing})
+    pid, wid, qty = data["productId"], data["warehouseId"], float(data["quantity"])
+    if data["reason"] not in RETURN_REASONS or qty <= 0:
+        return error(request, 400, "VALIDATION_ERROR", f"reason debe ser uno de {RETURN_REASONS} y quantity > 0")
+    if not Warehouse.objects.filter(id=wid).exists():
+        return error(request, 400, "VALIDATION_ERROR", "Bodega inexistente")
+    if not _can_use_warehouse(request, wid):
+        return error(request, 403, "FORBIDDEN", "Bodega fuera del alcance del usuario")
+    product = ProductRef.objects.filter(product_id=pid).first()
+    if not product:
+        return error(request, 400, "VALIDATION_ERROR", "Producto sin movimientos previos en inventario")
+    lot, expiry = data.get("lotNumber") or None, None
+    if product.requires_lot:
+        original = Stock.objects.filter(product_id=pid, lot_number=lot or "").first()
+        if not lot or not original:
+            return error(request, 400, "VALIDATION_ERROR", "Producto con lote: indicar un lotNumber existente")
+        expiry = original.expiry_date
+    uid = user(request)["id"]
+    with transaction.atomic():
+        movement = _apply("DEVOLUCION_CLIENTE", pid, wid, lot, qty, data["reason"], uid, "DEVOLUCION_CLIENTE",
+                          data["externalInvoice"], expiry=expiry)
+        r = CustomerReturn.objects.create(product_id=pid, warehouse_id=wid, lot_number=lot, quantity=qty,
+                                          reason=data["reason"], external_invoice=data["externalInvoice"],
+                                          customer_name=data.get("customerName", ""), notes=data.get("notes", ""),
+                                          movement_id=movement["id"], user_id=uid)
+    return JsonResponse(r.to_dict(), status=201)
+
+
+@require_http_methods(["GET"])
+@roles("GERENTE", "JEFE_COMPRAS", "JEFE_BODEGA", "AUDITOR")
+def lot_trace(request, lot_number):
+    pid = request.GET.get("productId")
+    if not pid:
+        return error(request, 400, "VALIDATION_ERROR", "productId es obligatorio")
+    stock_rows = Stock.objects.filter(product_id=pid, lot_number=lot_number)
+    moves = Movement.objects.filter(product_id=pid, lot_number=lot_number).order_by("id")
+    if not stock_rows.exists() and not moves.exists():
+        return error(request, 404, "NOT_FOUND", "Lote no encontrado para ese producto")
+    first = stock_rows.exclude(expiry_date=None).first()
+    visited = []
+    for m in moves:
+        if m.warehouse_id not in visited:
+            visited.append(m.warehouse_id)
+    return JsonResponse({
+        "productId": pid, "lotNumber": lot_number,
+        "expiryDate": first.expiry_date.isoformat() if first else None,
+        "currentStock": [{"warehouseId": s.warehouse_id, "quantity": s.quantity} for s in stock_rows],
+        "warehousesVisited": visited,
+        "movements": [m.to_dict() for m in moves],
+    })
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@idempotent
+@transaction.atomic
+def internal_exits(request):
+    """Salida por devolución a proveedor; la llama Compras dentro del clúster."""
+    if not request.headers.get("Idempotency-Key"):
+        return error(request, 400, "VALIDATION_ERROR", "Idempotency-Key obligatoria")
+    data = body(request) or {}
+    wid = data.get("warehouseId")
+    if not data.get("lines") or not data.get("supplierReturnId") or not Warehouse.objects.filter(id=wid).exists():
+        return error(request, 400, "VALIDATION_ERROR", "supplierReturnId, warehouseId válido y lines obligatorios")
+    plan = []
+    for line in data["lines"]:
+        qty = float(line["quantity"])
+        if line.get("lotNumber"):
+            row = Stock.objects.select_for_update().filter(product_id=line["productId"], warehouse_id=wid,
+                                                           lot_number=line["lotNumber"]).first()
+            allocations = [{"lotNumber": line["lotNumber"], "quantity": qty}] if row and row.quantity >= qty else None
+        else:
+            allocations = _fefo(line["productId"], wid, qty, lock=True)
+        if allocations is None:
+            return error(request, 422, "INSUFFICIENT_STOCK", f"Stock insuficiente de {line['productId']}")
+        plan.append((line["productId"], allocations))
+    created = [_apply("DEVOLUCION_PROVEEDOR", pid, wid, a["lotNumber"], -a["quantity"], "DEVOLUCION_PROVEEDOR",
+                      user(request)["id"], "DEVOLUCION_PROVEEDOR", str(data["supplierReturnId"]))
+               for pid, allocations in plan for a in allocations]
     return JsonResponse(created, status=201, safe=False)
