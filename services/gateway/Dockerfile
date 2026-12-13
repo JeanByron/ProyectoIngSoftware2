@@ -30,6 +30,9 @@ RUN composer dump-autoload --optimize \
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
+# Límite de subida de archivos: evidencias de devoluciones de hasta 5 MB
+RUN printf "upload_max_filesize=6M\npost_max_size=8M\n" > /usr/local/etc/php/conf.d/uploads.ini
+
 ENV LOG_CHANNEL=stderr
 EXPOSE 80
 ENTRYPOINT ["entrypoint.sh"]
