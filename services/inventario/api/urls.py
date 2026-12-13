@@ -14,5 +14,6 @@ urlpatterns = [
     path("transfers/<int:transfer_id>/dispatch", views.transfer_dispatch),
     path("transfers/<int:transfer_id>/receive", views.transfer_receive),
     path("internal/entries", views.internal_entries),
+    path("internal/exits", views.internal_exits),
     path("health", health),
 ]

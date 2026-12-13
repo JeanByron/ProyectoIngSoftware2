@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timezone
 
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -50,9 +50,7 @@ def products(request):
     return JsonResponse(page(request, items))
 
 
-@roles(*EDITORS)
-def _create_product(request):
-    data = body(request) or {}
+def _validate_product(request, data, product_id=None):
     required = ["code", "name", "type", "categoryId", "unit", "referencePrice", "requiresLot"]
     missing = [f for f in required if data.get(f) in (None, "")]
     if missing:
@@ -62,19 +60,55 @@ def _create_product(request):
                      {"types": sorted(TYPES), "units": sorted(UNITS)})
     if not collection("categories").find_one({"_id": data["categoryId"]}):
         return error(request, 400, "VALIDATION_ERROR", "Categoría inexistente")
-    if collection("products").find_one({"code": data["code"]}):
+    if collection("products").find_one({"code": data["code"], "_id": {"$ne": product_id}}):
         return error(request, 409, "CONFLICT", "Código de producto duplicado")
+    return None
+
+
+@roles(*EDITORS)
+def _create_product(request):
+    data = body(request) or {}
+    invalid = _validate_product(request, data)
+    if invalid:
+        return invalid
     pid = f"p-{data['code'].lower()}"
     product = {**data, "id": pid, "active": True, "createdAt": _now(), "updatedAt": _now()}
     collection("products").insert_one({**product, "_id": pid})
     return JsonResponse(product, status=201)
 
 
-@require_http_methods(["GET"])
+@csrf_exempt
+@require_http_methods(["GET", "PUT", "DELETE"])
 @roles()
 def product_detail(request, product_id):
     p = collection("products").find_one({"_id": product_id}, NO_ID)
-    return JsonResponse(p) if p else error(request, 404, "NOT_FOUND", "Producto no encontrado")
+    if not p:
+        return error(request, 404, "NOT_FOUND", "Producto no encontrado")
+    if request.method == "PUT":
+        return _update_product(request, p)
+    if request.method == "DELETE":
+        return _deactivate_product(request, p)
+    return JsonResponse(p)
+
+
+@roles(*EDITORS)
+def _update_product(request, current):
+    data = body(request)
+    if not isinstance(data, dict):
+        return error(request, 400, "VALIDATION_ERROR", "Cuerpo JSON inválido")
+    invalid = _validate_product(request, data, current["id"])
+    if invalid:
+        return invalid
+    product = {**data, "id": current["id"], "active": current["active"], "createdAt": current.get("createdAt"),
+               "updatedAt": _now()}
+    collection("products").replace_one({"_id": current["id"]}, {**product, "_id": current["id"]})
+    return JsonResponse(product)
+
+
+@roles(*EDITORS)
+def _deactivate_product(request, current):
+    collection("products").update_one({"_id": current["id"]}, {"$set": {"active": False, "updatedAt": _now()}})
+    return HttpResponse(status=204)
 
 
 @csrf_exempt

@@ -71,14 +71,23 @@ class ProxyController extends Controller
                 throw: false,
             );
         }
-        if (! $request->isMethod('GET') && $request->getContent() !== '') {
+        if ($request->allFiles()) {
+            $client = $client->asMultipart();
+            foreach ($request->allFiles() as $name => $file) {
+                if (! $file->isValid()) {
+                    return $this->error($request, 413, 'FILE_TOO_LARGE', 'El archivo supera el tamaño permitido');
+                }
+                $client = $client->attach($name, $file->getContent(), $file->getClientOriginalName(), ['Content-Type' => $file->getClientMimeType()]);
+            }
+            $options = ['query' => $request->query(), 'multipart' => collect($request->post())->map(fn ($v, $k) => ['name' => $k, 'contents' => $v])->values()->all()];
+        } elseif (! $request->isMethod('GET') && $request->getContent() !== '') {
             $client = $client->withBody($request->getContent(), $request->header('Content-Type', 'application/json'));
         }
 
         // 5. Envía; si el servicio no responde, 503
         $started = microtime(true);
         try {
-            $upstream = $client->send($request->method(), $url, ['query' => $request->query()]);
+            $upstream = $client->send($request->method(), $url, $options ?? ['query' => $request->query()]);
         } catch (ConnectionException) {
             return $this->error($request, 503, 'SERVICE_UNAVAILABLE', "El servicio $service no está disponible");
         }

@@ -283,3 +283,32 @@ def internal_entries(request):
                               float(line["quantity"]), "COMPRA", user(request)["id"], "RECEPCION_OC",
                               data.get("receiptId"), expiry=line.get("expiryDate")))
     return JsonResponse(created, status=201, safe=False)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@idempotent
+@transaction.atomic
+def internal_exits(request):
+    if not request.headers.get("Idempotency-Key"):
+        return error(request, 400, "VALIDATION_ERROR", "Idempotency-Key obligatoria")
+    data = body(request) or {}
+    if not data.get("lines") or not Warehouse.objects.filter(id=data.get("warehouseId")).exists():
+        return error(request, 400, "VALIDATION_ERROR", "warehouseId válido y lines obligatorios")
+    created = []
+    for line in data["lines"]:
+        qty = float(line["quantity"])
+        if line.get("lotNumber"):
+            row = Stock.objects.select_for_update().filter(
+                product_id=line["productId"], warehouse_id=data["warehouseId"], lot_number=line["lotNumber"]).first()
+            allocations = [{"lotNumber": line["lotNumber"], "quantity": qty}] if row and row.quantity >= qty else None
+        else:
+            allocations = _fefo(line["productId"], data["warehouseId"], qty, lock=True)
+        if allocations is None:
+            transaction.set_rollback(True)
+            return error(request, 422, "INSUFFICIENT_STOCK", f"Stock insuficiente de {line['productId']} en la bodega",
+                         {"productId": line["productId"], "lotNumber": line.get("lotNumber")})
+        created += [_apply("DEVOLUCION_PROVEEDOR", line["productId"], data["warehouseId"], a["lotNumber"],
+                           -a["quantity"], "DEVOLUCION_PROVEEDOR", user(request)["id"], "DEVOLUCION_PROVEEDOR",
+                           data.get("supplierReturnId")) for a in allocations]
+    return JsonResponse(created, status=201, safe=False)

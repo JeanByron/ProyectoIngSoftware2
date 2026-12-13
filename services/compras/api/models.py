@@ -103,3 +103,48 @@ class Receipt(models.Model):
                 "deliveryNote": self.delivery_note, "lines": self.lines,
                 "inventoryMovementIds": self.inventory_movement_ids, "receivedBy": self.received_by,
                 "receivedAt": _iso(self.received_at)}
+
+
+class SupplierReturn(models.Model):
+    number = models.CharField(max_length=30, blank=True)
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT)
+    order = models.ForeignKey(PurchaseOrder, on_delete=models.PROTECT, related_name="returns",
+                              db_column="purchase_order_id")
+    warehouse_id = models.CharField(max_length=10)
+    reason = models.CharField(max_length=20)
+    observations = models.TextField(null=True)
+    lines = models.JSONField(default=list)
+    status = models.CharField(max_length=20)
+    resolution = models.TextField(null=True)
+    inventory_movement_ids = models.JSONField(default=list)
+    created_by = models.BigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "supplier_returns"
+        ordering = ["id"]
+
+    def to_dict(self):
+        return {"id": self.id, "number": self.number, "supplierId": self.supplier_id,
+                "purchaseOrderId": self.order_id, "warehouseId": self.warehouse_id, "reason": self.reason,
+                "observations": self.observations, "lines": self.lines, "status": self.status,
+                "evidences": [e.to_dict() for e in self.evidences.all()], "resolution": self.resolution,
+                "inventoryMovementIds": self.inventory_movement_ids, "createdBy": self.created_by,
+                "createdAt": _iso(self.created_at), "updatedAt": _iso(self.updated_at)}
+
+
+class Evidence(models.Model):
+    supplier_return = models.ForeignKey(SupplierReturn, on_delete=models.CASCADE, related_name="evidences")
+    url = models.CharField(max_length=500)
+    observation = models.TextField(null=True)
+    uploaded_by = models.BigIntegerField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "supplier_return_evidences"
+        ordering = ["id"]
+
+    def to_dict(self):
+        return {"id": self.id, "url": self.url, "observation": self.observation, "uploadedBy": self.uploaded_by,
+                "uploadedAt": _iso(self.uploaded_at)}
