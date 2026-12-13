@@ -105,3 +105,62 @@ class Transfer(models.Model):
         return {"id": self.id, "originId": self.origin_id, "destinationId": self.destination_id,
                 "status": self.status, "items": self.items, "history": self.history,
                 "createdAt": self.created_at.isoformat(), "updatedAt": self.updated_at.isoformat()}
+
+
+class MinStock(models.Model):
+    product_id = models.CharField(max_length=64)
+    warehouse_id = models.CharField(max_length=10)
+    min_quantity = models.FloatField()
+
+    class Meta:
+        db_table = "min_stock"
+        unique_together = [("product_id", "warehouse_id")]
+        ordering = ["warehouse_id", "product_id"]
+
+    def to_dict(self):
+        return {"productId": self.product_id, "warehouseId": self.warehouse_id, "minQuantity": self.min_quantity}
+
+
+class LowStockAlert(models.Model):
+    product_id = models.CharField(max_length=64)
+    warehouse_id = models.CharField(max_length=10)
+    current_quantity = models.FloatField()
+    min_quantity = models.FloatField()
+    status = models.CharField(max_length=10, default="ACTIVA")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    resolved_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "low_stock_alerts"
+        ordering = ["-id"]
+
+    def to_dict(self):
+        return {"id": self.id, "productId": self.product_id, "warehouseId": self.warehouse_id,
+                "currentQuantity": self.current_quantity, "minQuantity": self.min_quantity, "status": self.status,
+                "createdAt": self.created_at.isoformat(),
+                "resolvedAt": self.resolved_at.isoformat() if self.resolved_at else None}
+
+
+class CustomerReturn(models.Model):
+    product_id = models.CharField(max_length=64)
+    warehouse_id = models.CharField(max_length=10)
+    lot_number = models.CharField(max_length=64, null=True)
+    quantity = models.FloatField()
+    reason = models.CharField(max_length=20)
+    external_invoice = models.CharField(max_length=50)
+    customer_name = models.CharField(max_length=150, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    movement_id = models.BigIntegerField()
+    user_id = models.BigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "customer_returns"
+        ordering = ["-id"]
+
+    def to_dict(self):
+        return {"id": self.id, "productId": self.product_id, "warehouseId": self.warehouse_id,
+                "lotNumber": self.lot_number, "quantity": self.quantity, "reason": self.reason,
+                "externalInvoice": self.external_invoice, "customerName": self.customer_name, "notes": self.notes,
+                "movementId": self.movement_id, "userId": self.user_id, "createdAt": self.created_at.isoformat()}
