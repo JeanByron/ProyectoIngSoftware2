@@ -15,6 +15,8 @@ const TRAZOS = {
   salir: 'M15 4h4v16h-4M10 17l5-5-5-5M15 12H3',
   buscar: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  proveedores: 'M3 21h18M5 21V10l7-4 7 4v11M9 21v-5h6v5M9 12h.01M15 12h.01',
+  usuarios: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
 }
 
 export function Icono({ nombre, tam = 20 }) {
@@ -88,11 +90,11 @@ export function Paisaje({ className, ancho = 680 }) {
 }
 
 const ESTADOS = {
-  ok: ['RECIBIDO', 'RECIBIDA', 'DELIVERED', 'RESUELTA', 'REGISTRADA', 'APROBADA', 'APROBADO'],
+  ok: ['RECIBIDO', 'RECIBIDA', 'DELIVERED', 'RESUELTA', 'REGISTRADA', 'APROBADA', 'APROBADO', 'ACTIVO', 'ACEPTADA'],
   info: ['EN_TRANSITO', 'ENVIADA'],
-  espera: ['SOLICITADO', 'BORRADOR', 'RECIBIDA_PARCIAL', 'RECIBIDO_CON_DIFERENCIAS', 'ADVERTENCIA', 'ACTIVA'],
-  riesgo: ['RECHAZADO', 'VENCIDO', 'CRITICA'],
-  apagado: ['CANCELADO', 'CANCELADA'],
+  espera: ['SOLICITADO', 'SOLICITADA', 'BORRADOR', 'RECIBIDA_PARCIAL', 'RECIBIDO_CON_DIFERENCIAS', 'ADVERTENCIA', 'ACTIVA'],
+  riesgo: ['RECHAZADO', 'RECHAZADA', 'VENCIDO', 'CRITICA'],
+  apagado: ['CANCELADO', 'CANCELADA', 'INACTIVO'],
 }
 
 export function Estado({ valor }) {

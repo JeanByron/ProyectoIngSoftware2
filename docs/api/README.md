@@ -50,13 +50,13 @@ Validar: `python -m pip install openapi-spec-validator` y `python -m openapi_spe
 
 ## Estado de implementación (Entrega 4)
 
-Los contratos describen el sistema completo. Esta tabla indica qué operaciones ya existen en el código; el resto sigue pendiente con el mismo contrato.
+Los 14 requerimientos funcionales tienen sus operaciones implementadas y desplegadas. La columna de la derecha lista las operaciones complementarias del contrato que no se implementaron.
 
-| Servicio | Implementado | Pendiente |
+| Servicio | Implementado | No implementado |
 |---|---|---|
-| Identidad | `POST auth/login`, `POST auth/logout`, `GET auth/me`, `GET/POST users`, `GET users/{userId}`, `GET roles`, `GET health` | `auth/password/*`, `PUT/DELETE users/{userId}` |
-| Catálogo | `GET/POST products`, `GET products/{productId}`, `GET/POST categories`, `GET health` | `PUT/DELETE products/{productId}`, `categories/{categoryId}` |
-| Inventario | `GET warehouses`, `GET stock`, `GET fefo-suggestion`, `GET/POST movements`, `GET/POST transfers`, `GET transfers/{transferId}`, `POST transfers/{transferId}/approve`, `/dispatch`, `/receive`, `POST internal/entries`, `GET health` | `warehouses/{warehouseId}`, `stock/consolidated`, `movements/{movementId}`, `transfers/{transferId}/reject`, `/cancel`, `min-stock`, `alerts/low-stock`, `customer-returns`, `lots/{lotNumber}/trace`, `internal/exits` |
-| Compras | `GET/POST suppliers`, `GET/POST purchase-orders`, `GET purchase-orders/{orderId}`, `POST purchase-orders/{orderId}/approve`, `/send`, `GET/POST purchase-orders/{orderId}/receipts`, `GET health` | `suppliers/{supplierId}` y sus productos, `PUT purchase-orders/{orderId}`, `/cancel`, `supplier-returns*`, `settings/approval-threshold` |
-| Reportes | `GET dashboard`, `GET reports/stock`, `GET sync/status`, `POST sync/run`, `GET health` | `reports/movements`, `/expiring-lots`, `/pending-orders`, `/returns`, `/valuation`, `/rotation`, `alerts/expiry` |
+| Identidad | `POST auth/login`, `POST auth/logout`, `GET auth/me`, `POST auth/password/forgot`, `POST auth/password/reset`, `GET/POST users`, `GET/PUT/DELETE users/{userId}`, `GET roles`, `GET health` | — |
+| Catálogo | `GET/POST products`, `GET/PUT/DELETE products/{productId}`, `GET/POST categories`, `GET health` | `categories/{categoryId}` |
+| Inventario | `GET warehouses`, `GET/PUT warehouses/{warehouseId}`, `GET stock`, `GET stock/consolidated`, `GET fefo-suggestion`, `GET/POST movements`, `GET movements/{movementId}`, `GET/POST transfers`, `GET transfers/{transferId}`, `POST transfers/{transferId}/approve`, `/dispatch`, `/receive`, `/reject`, `/cancel`, `GET/PUT min-stock`, `GET alerts/low-stock`, `GET/POST customer-returns`, `GET lots/{lotNumber}/trace`, `POST internal/entries`, `POST internal/exits`, `GET health` | — |
+| Compras | `GET/POST suppliers`, `GET/PUT suppliers/{supplierId}`, `GET/POST purchase-orders`, `GET purchase-orders/{orderId}`, `POST purchase-orders/{orderId}/approve`, `/send`, `/cancel`, `GET/POST purchase-orders/{orderId}/receipts`, `GET/POST supplier-returns`, `GET supplier-returns/{returnId}`, `POST supplier-returns/{returnId}/send`, `/accept`, `/reject`, `/evidences`, `GET health` | `suppliers/{supplierId}/products`, `PUT purchase-orders/{orderId}`, `settings/approval-threshold` |
+| Reportes | `GET dashboard`, `GET reports/stock`, `/movements`, `/expiring-lots`, `/pending-orders`, `/returns`, `/valuation`, `/rotation`, `GET alerts/expiry`, `GET sync/status`, `POST sync/run`, `GET health` | Exportación de reportes en CSV (`format=csv`) |
 | Gateway | `GET health` y proxy `ANY /api/v1/{path}` con las reglas de enrutamiento de arriba | — |
